@@ -5,6 +5,10 @@ is pinned: the LidarBC object store, the DataBC WFS and the BC Address Geocoder,
 URL taken from a request. Both rules live here rather than at each call site, and redirects
 are refused so an allowed host cannot bounce a request somewhere else. The one other way out
 is GDAL /vsicurl/ on bucket keys from our own listing (tiles.remote_path).
+
+The land-targets scan (backend/targets/) adds two more: the Earth Search STAC API, which
+lists Sentinel-2 scenes, and the bucket holding those scenes. Scene files are read by GDAL
+/vsicurl/ too, only at URLs that pass targets.landuse.check_href.
 """
 import hashlib
 import json
@@ -16,8 +20,10 @@ import urllib.request
 BUCKET = "https://nrs.objectstore.gov.bc.ca/gdwuts"
 WFS = "https://openmaps.gov.bc.ca/geo/pub/wfs"
 GEOCODER = "https://geocoder.api.gov.bc.ca/addresses.json"
+STAC = "https://earth-search.aws.element84.com/v1"
+S2_BUCKET = "https://e84-earth-search-sentinel-data.s3.us-west-2.amazonaws.com"
 ALLOWED_HOSTS = frozenset(urllib.parse.urlsplit(u).hostname
-                          for u in (BUCKET, WFS, GEOCODER))
+                          for u in (BUCKET, WFS, GEOCODER, STAC, S2_BUCKET))
 
 TIMEOUT_S = 60
 MAX_RESPONSE_BYTES = 32 * 1024 * 1024   # a page of parcel polygons is far below this

@@ -38,6 +38,12 @@ MAX_ATTEMPTS = 2
 LAYER_RETENTION_DAYS = 30
 
 
+# One heavy thing at a time in this process: a parcel analysis, or one step of a land-targets
+# scan (backend/targets/scan.py). The service runs under a 3 GB memory cap beside Hermes, so a
+# scan step waits for a running parcel job rather than adding to it, and the reverse.
+HEAVY = threading.Lock()
+
+
 class QueueFull(RuntimeError):
     pass
 
@@ -112,6 +118,11 @@ class ParcelJobs:
                 n += 1
         return n
 
+    def idle(self):
+        """Nothing queued or running. Land targets submit only then, so a listing from
+        Hermes never waits behind more than one target job."""
+        return self.pending() == 0
+
     def submit(self, request):
         """Queue a parcel request (already validated by the API). Returns the job id."""
         if self.pending() >= QUEUE_MAX:
@@ -145,7 +156,8 @@ class ParcelJobs:
         while True:
             job_id = self.queue.get()
             try:
-                self.run_job(job_id)
+                with HEAVY:
+                    self.run_job(job_id)
             except Exception:                 # never let one job kill the worker
                 log.error("parcel job %s crashed:\n%s", job_id, traceback.format_exc())
                 self._fail(job_id, "internal error (see server log)")
