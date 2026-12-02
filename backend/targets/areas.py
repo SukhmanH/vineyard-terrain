@@ -69,6 +69,14 @@ def resolve(key=None, bbox=None):
     return "custom", "Custom box " + ",".join(f"{v:.3f}" for v in box), box
 
 
+def area_of(lon, lat):
+    """The first named area whose box holds the point, or "other"."""
+    for key, (_, (w, s, e, n)) in AREAS.items():
+        if w <= lon <= e and s <= lat <= n:
+            return key
+    return "other"
+
+
 def public():
     return [{"key": k, "name": name, "bbox": list(box), "top": k in TOP_AREAS,
              "km2": round(area_km2(box))} for k, (name, box) in AREAS.items()]

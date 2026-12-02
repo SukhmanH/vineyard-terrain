@@ -7,6 +7,9 @@ output/*
 !output/.gitkeep
 # LidarBC tile index and download cache (VTA_DATA_DIR/tiles)
 /tiles/
+# Land-targets tracker data (VTA_DATA_DIR/targets): landowner names and addresses, sign-in
+# hashes, satellite caches. Never commit it.
+/targets/
 
 # Internal design docs - keep local
 CLAUDE.md

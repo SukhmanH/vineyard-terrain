@@ -1,0 +1,778 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Land targets</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  :root { --bg:#14171a; --panel:#1e2328; --panel2:#252b31; --text:#e8e6e3; --muted:#9aa0a6;
+          --accent:#7cb342; --warn:#ffb300; --bad:#e53935; --line:#2a3036; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--text);
+               font:14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  :root[lang="pa"] body { font-size:14.5px; }
+  button, input, select, textarea { font:inherit; color:inherit; }
+  button { background:var(--panel2); border:1px solid #3a4046; border-radius:6px;
+           padding:5px 10px; cursor:pointer; }
+  button:hover { border-color:var(--accent); }
+  button.primary { background:var(--accent); color:#0d1a05; border-color:var(--accent);
+                   font-weight:600; }
+  button:disabled { opacity:.5; cursor:default; }
+  input, select, textarea { background:var(--bg); border:1px solid #3a4046; border-radius:6px;
+                            padding:5px 7px; min-width:0; }
+  a { color:#8ab4f8; }
+  header { display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:8px 12px;
+           background:var(--panel); border-bottom:1px solid var(--line); }
+  header .title { font-weight:700; font-size:16px; margin-right:4px; }
+  header .who { color:var(--muted); margin-right:auto; }
+  #lang { display:flex; border:1px solid #3a4046; border-radius:6px; overflow:hidden; }
+  #lang button { border:none; border-radius:0; background:none; color:var(--muted); }
+  #lang button.on { background:var(--accent); color:#0d1a05; }
+  main { display:grid; grid-template-columns:minmax(360px, 44%) 1fr; height:calc(100% - 50px); }
+  #listPane { display:flex; flex-direction:column; min-height:0; border-right:1px solid var(--line); }
+  #filters { display:flex; flex-wrap:wrap; gap:6px; padding:8px 10px; background:var(--panel);
+             border-bottom:1px solid var(--line); }
+  #filters label { display:flex; flex-direction:column; font-size:12px; color:var(--muted); gap:2px; }
+  #filters input[type=number] { width:70px; }
+  #filters input[type=search] { width:130px; }
+  #filters .check { flex-direction:row; align-items:center; gap:4px; align-self:flex-end; }
+  #summary { padding:6px 10px; color:var(--muted); font-size:12.5px; border-bottom:1px solid var(--line); }
+  #tableWrap { overflow:auto; flex:1; }
+  table { border-collapse:collapse; width:100%; font-size:13px; }
+  th, td { padding:5px 6px; border-bottom:1px solid var(--line); text-align:left; white-space:nowrap; }
+  th { position:sticky; top:0; background:var(--panel); cursor:pointer; user-select:none;
+       font-weight:600; color:var(--muted); }
+  th.sorted { color:var(--text); }
+  td.num, th.num { text-align:right; }
+  tr.row { cursor:pointer; }
+  tr.row:hover { background:var(--panel2); }
+  tr.row.sel { background:#2d3a22; }
+  .chip { display:inline-block; padding:1px 7px; border-radius:10px; font-size:12px;
+          color:#111; font-weight:600; }
+  #mapPane { position:relative; min-height:0; }
+  #map { position:absolute; inset:0; background:#0b0d0f; }
+  #mapTools { position:absolute; z-index:500; top:10px; right:10px; display:flex; gap:6px;
+              background:rgba(30,35,40,.92); padding:6px 8px; border-radius:8px; align-items:center; }
+  #pickHint { position:absolute; z-index:500; top:52px; right:10px; background:var(--warn); color:#111;
+              padding:6px 10px; border-radius:8px; font-weight:600; }
+  #detail { position:absolute; z-index:800; top:0; right:0; bottom:0; width:min(470px, 100%);
+            background:var(--panel); border-left:1px solid var(--line); overflow:auto;
+            padding:12px 14px 40px; box-shadow:-8px 0 24px rgba(0,0,0,.4); }
+  #detail h2 { margin:0 0 2px; font-size:18px; }
+  #detail h3 { margin:16px 0 6px; font-size:14px; color:var(--muted); text-transform:uppercase;
+               letter-spacing:.04em; }
+  #detail .close { position:sticky; float:right; top:0; }
+  .muted { color:var(--muted); }
+  .warnbox { background:#3a2f12; border:1px solid #6b5520; border-radius:6px; padding:6px 8px;
+             margin:6px 0; font-size:13px; }
+  .grid2 { display:grid; grid-template-columns:auto 1fr; gap:3px 12px; font-size:13.5px; }
+  .grid2 span:nth-child(odd) { color:var(--muted); }
+  .bars { display:flex; gap:4px; align-items:flex-end; height:70px; margin-top:4px; }
+  .bar { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:flex-end;
+         height:100%; font-size:11px; color:var(--muted); }
+  .bar div { width:100%; background:var(--accent); border-radius:3px 3px 0 0; min-height:2px; }
+  .bar.none div { background:#3a4046; }
+  form.track { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  form.track label { display:flex; flex-direction:column; font-size:12px; color:var(--muted); gap:3px; }
+  form.track label.full { grid-column:1 / -1; }
+  form.track textarea { min-height:60px; resize:vertical; }
+  .row-actions { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; align-items:center; }
+  .events { list-style:none; padding:0; margin:0; font-size:13px; }
+  .events li { padding:5px 0; border-bottom:1px solid var(--line); }
+  .events .when { color:var(--muted); font-size:12px; }
+  .status { color:var(--muted); font-size:12.5px; min-height:1.2em; }
+  .status.err { color:#ff8a80; }
+  dialog { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:10px;
+           width:min(560px, 94vw); max-height:86vh; }
+  dialog::backdrop { background:rgba(0,0,0,.55); }
+  dialog h2 { margin-top:0; font-size:17px; }
+  .scanlist { list-style:none; padding:0; margin:10px 0 0; font-size:13px; }
+  .scanlist li { padding:6px 0; border-bottom:1px solid var(--line); }
+  #signin { max-width:520px; margin:12vh auto; padding:22px; background:var(--panel);
+            border:1px solid var(--line); border-radius:10px; }
+  #letterView { position:fixed; inset:0; z-index:2000; background:#fff; color:#111; overflow:auto; }
+  #letterView .bar2 { position:sticky; top:0; display:flex; gap:8px; padding:10px 16px;
+                      background:#f1f3f4; border-bottom:1px solid #ddd; align-items:center; flex-wrap:wrap; }
+  #letterView .bar2 button { background:#fff; color:#111; border-color:#bbb; }
+  #letterText { max-width:680px; margin:28px auto 60px; padding:0 24px; white-space:pre-wrap;
+                font:15px/1.55 Georgia, "Times New Roman", serif; }
+  .tabs { display:none; }
+  [hidden] { display:none !important; }
+  @media (max-width: 860px) {
+    main { grid-template-columns:1fr; }
+    #listPane, #mapPane { grid-row:1; grid-column:1; }
+    body[data-tab="map"] #listPane, body[data-tab="list"] #mapPane { visibility:hidden; }
+    .tabs { display:flex; border:1px solid #3a4046; border-radius:6px; overflow:hidden; }
+    .tabs button { border:none; border-radius:0; background:none; color:var(--muted); }
+    .tabs button.on { background:var(--panel2); color:var(--text); }
+    #detail { position:fixed; width:100%; top:0; }
+    header .who { display:none; }
+  }
+  @media print {
+    body > *:not(#letterView) { display:none !important; }
+    #letterView { position:static; }
+    #letterView .bar2 { display:none; }
+    #letterText { margin:0; padding:0; max-width:none; }
+  }
+</style>
+</head>
+<body data-tab="list">
+<div id="signin" hidden>
+  <h2 data-t="title">Land targets</h2>
+  <p data-t="signinText">Open your personal sign-in link to use the tracker.</p>
+  <p class="muted" data-t="signinHint">Ask whoever runs the server for a link. It works on this device until you sign out.</p>
+</div>
+<div id="app" hidden style="height:100%">
+<header>
+  <span class="title" data-t="title">Land targets</span>
+  <span class="who" id="who"></span>
+  <div class="tabs" role="group">
+    <button type="button" data-tab="list" class="on" data-t="tabList">List</button>
+    <button type="button" data-tab="map" data-t="tabMap">Map</button>
+  </div>
+  <button type="button" id="btnAdd" data-t="add">Add parcel</button>
+  <button type="button" id="btnScans" data-t="scans">Scans</button>
+  <button type="button" id="btnExport" data-t="export">Export CSV</button>
+  <div id="lang" role="group" aria-label="Language">
+    <button type="button" data-lang="en">EN</button>
+    <button type="button" data-lang="pa">ਪੰਜਾਬੀ</button>
+  </div>
+  <button type="button" id="btnSignout" data-t="signOut">Sign out</button>
+</header>
+<main>
+  <section id="listPane">
+    <div id="filters">
+      <label><span data-t="search">PID or name</span><input type="search" id="fSearch"></label>
+      <label><span data-t="category">Type</span><select id="fCategory"></select></label>
+      <label><span data-t="stage">Stage</span><select id="fStage"></select></label>
+      <label><span data-t="area">Area</span><select id="fArea"></select></label>
+      <label><span data-t="minFrost">Min frost</span><input type="number" id="fFrost" min="0" max="100" step="5"></label>
+      <label><span data-t="minIdle">Min idle ac</span><input type="number" id="fIdle" min="0" step="0.5"></label>
+      <label class="check"><input type="checkbox" id="fOurs"><span data-t="showOurs">Show ours</span></label>
+    </div>
+    <div id="summary"></div>
+    <div id="tableWrap"><table>
+      <thead><tr id="thead"></tr></thead>
+      <tbody id="tbody"></tbody>
+    </table></div>
+  </section>
+  <section id="mapPane">
+    <div id="map"></div>
+    <div id="mapTools">
+      <span class="muted" data-t="colour">Colour</span>
+      <select id="colourBy">
+        <option value="land" data-t="byLand">Land</option>
+        <option value="stage" data-t="byStage">Stage</option>
+        <option value="frost" data-t="byFrost">Frost</option>
+      </select>
+    </div>
+    <div id="pickHint" hidden data-t="pickHint">Click a parcel on the map…</div>
+  </section>
+</main>
+<aside id="detail" hidden></aside>
+</div>
+
+<dialog id="dlgScans">
+  <h2 data-t="scans">Scans</h2>
+  <p class="muted" data-t="scanHint">A scan reads eight summers of satellite data for every private ALR parcel of 2 acres or more in the area. It takes a few minutes; frost scores then follow overnight, one parcel at a time.</p>
+  <div class="row-actions">
+    <select id="scanArea"></select>
+    <button type="button" class="primary" id="btnStartScan" data-t="startScan">Start scan</button>
+    <span class="status" id="scanStatus"></span>
+  </div>
+  <ul class="scanlist" id="scanList"></ul>
+  <div class="row-actions"><button type="button" data-close data-t="close">Close</button></div>
+</dialog>
+
+<dialog id="dlgAdd">
+  <h2 data-t="addTitle">Add a parcel</h2>
+  <form id="addForm" class="track">
+    <label class="full"><span data-t="addPidOrAddress">PID (###-###-###) or street address</span><input id="addQuery" required></label>
+    <label><span data-t="town">Town (for an address)</span><input id="addTown"></label>
+    <label><span data-t="category">Type</span><select id="addCategory"></select></label>
+  </form>
+  <div class="row-actions">
+    <button type="button" class="primary" id="btnAddGo" data-t="add">Add parcel</button>
+    <button type="button" id="btnPick" data-t="pickOnMap">Pick on the map</button>
+    <button type="button" data-close data-t="close">Close</button>
+  </div>
+  <div class="status" id="addStatus"></div>
+  <ul class="scanlist" id="addCandidates"></ul>
+</dialog>
+
+<div id="letterView" hidden>
+  <div class="bar2">
+    <button type="button" id="btnPrint" data-t="print">Print</button>
+    <button type="button" id="btnLetterSent" data-t="logLetter">Log letter as sent</button>
+    <button type="button" id="btnLetterClose" data-t="close">Close</button>
+    <span id="letterWarn" style="color:#8a4b00"></span>
+  </div>
+  <div id="letterText"></div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+"use strict";
+// ------------------------------------------------------------------ strings
+const I18N = {
+  en: {
+    title: "Land targets", signinText: "Open your personal sign-in link to use the tracker.",
+    signinHint: "Ask whoever runs the server for a link. It works on this device until you sign out.",
+    signinBad: "That sign-in link is not valid any more. Ask for a new one.",
+    noUsers: "The tracker has no users yet. On the server run: python -m backend.targets user add NAME",
+    tabList: "List", tabMap: "Map", add: "Add parcel", scans: "Scans", export: "Export CSV",
+    signOut: "Sign out", search: "PID or name", category: "Type", stage: "Stage", area: "Area",
+    minFrost: "Min frost", minIdle: "Min idle ac", showOurs: "Show ours", all: "All",
+    active: "Active", colour: "Colour", byLand: "Land", byStage: "Stage", byFrost: "Frost",
+    pickHint: "Click a parcel on the map…",
+    cols: { pid: "PID", area: "Area", category: "Type", land: "Land", acres: "Acres",
+            idle: "Idle", frost: "Frost", safe: "Safe ac", block: "Block", stage: "Stage",
+            date: "Follow-up" },
+    summary: (n, all, f) => `${n} of ${all} targets · frost: ${f.done || 0} scored, ` +
+      `${(f.unscored || 0) + (f.rescore || 0)} waiting${f.submitted ? ", 1 scoring now" : ""}`,
+    categories: { idle: "Idle farmland", orchard: "Orchard", vineyard: "Vineyard / crop", other: "Other" },
+    land: { lapsed: "Farming stopped", partial: "Partly idle", dry: "Never irrigated",
+            green: "Farmed", built: "Built / greenhouses", minor: "Small", unknown: "No data" },
+    landWhy: {
+      lapsed: "Green in earlier summers and brown in the last two: farming stopped here.",
+      partial: "Farmed in part, with an idle block big enough to plant.",
+      dry: "Never green in the satellite record: no irrigation seen. Check water, and whether it is native grassland, before pursuing.",
+      green: "Green in recent summers: being farmed now. At 10 m the satellite cannot tell vines from hay.",
+      built: "Mostly roofs, plastic or gravel.", minor: "Not farmed, but no block big enough to plant.",
+      unknown: "Not enough clear summers seen yet (added by hand, or no scan has covered it)." },
+    stages: { new: "New", shortlisted: "Shortlisted", title_pulled: "Title pulled",
+              letter_sent: "Letter sent", talking: "Talking", site_walk: "Site walk", offer: "Offer",
+              signed: "Signed", not_interested: "Not interested", do_not_contact: "Do not contact",
+              ours: "Ours" },
+    water: { unknown: "Unknown", district: "Irrigation district", licence: "Water licence",
+             well: "Well", none: "No water" },
+    events: { note: "Note", letter: "Letter", call: "Call", visit: "Visit", reply: "Reply" },
+    sysEvents: { created: "Created", stage: "Stage", category: "Type", edit: "Edited" },
+    alr: "In ALR", acresL: "Acres", areaL: "Area", municipality: "Municipality",
+    summers: "Summer greenness (share of the parcel green in July–August)",
+    idleBlock: "Largest idle block", bright: "Roofs / plastic", frostH: "Frost (terrain)",
+    frostScore: "Frost score", frostSafe: "Frost-safe acres", largestBlock: "Largest frost-safe block",
+    highRisk: "High-risk share", confidence: "Confidence", flags: "Notes",
+    notScored: "No frost score yet: it is queued.", scoring: "Being scored now…",
+    frostFailed: "Scoring failed: ", rescore: "Score again", openFrost: "Open the frost map",
+    googleMaps: "Google Maps", scale: "Our sites: ",
+    structures: pct => `Lidar shows something over 3 m on ${pct}% of the ground: trees, greenhouses or buildings. Check the imagery.`,
+    frostDisclaimer: "Relative terrain risk on clear, calm spring and fall nights. Never a promise against frost, and nothing about a deep winter freeze.",
+    landDisclaimer: "Satellite land use is a first screen. Look at the imagery before writing to anyone.",
+    tracking: "Tracking", label: "Name", assignedTo: "Who has it", nextAction: "Next step",
+    nextDate: "Date", waterL: "Water", ownerName: "Owner name (from the title)",
+    ownerAddress: "Owner mailing address", ownerSource: "Where it came from (e.g. LTSA title, date)",
+    notes: "Notes", save: "Save", saved: "Saved.", nothing: "No changes.",
+    logH: "Log a contact or a note", log: "Log", history: "History", printLetter: "Letter…",
+    close: "Close", print: "Print", logLetter: "Log letter as sent", letterLogged: "Logged.",
+    dncWarn: "Do not contact is permanent. Set it?",
+    scanHint: "A scan reads eight summers of satellite data for every private ALR parcel of 2 acres or more in the area. It takes a few minutes; frost scores then follow overnight, one parcel at a time.",
+    startScan: "Start scan", scanStarted: "Scan started.", running: "running", done: "done",
+    failed: "failed", newTargets: "new targets",
+    addTitle: "Add a parcel", addPidOrAddress: "PID (###-###-###) or street address",
+    town: "Town (for an address)", pickOnMap: "Pick on the map", whichParcel: "Which parcel do you mean?",
+    added: "Added.", working: "Working…", noTargets: "No targets match. Start a scan, or change the filters.",
+  },
+  pa: {
+    title: "ਜ਼ਮੀਨ ਦੀ ਭਾਲ", signinText: "ਵਰਤਣ ਲਈ ਆਪਣਾ ਨਿੱਜੀ ਸਾਈਨ-ਇਨ ਲਿੰਕ ਖੋਲ੍ਹੋ।",
+    signinHint: "ਸਰਵਰ ਚਲਾਉਣ ਵਾਲੇ ਤੋਂ ਲਿੰਕ ਮੰਗੋ। ਸਾਈਨ ਆਊਟ ਕਰਨ ਤੱਕ ਇਹ ਇਸ ਡਿਵਾਈਸ ਉੱਤੇ ਚੱਲਦਾ ਹੈ।",
+    signinBad: "ਇਹ ਸਾਈਨ-ਇਨ ਲਿੰਕ ਹੁਣ ਨਹੀਂ ਚੱਲਦਾ। ਨਵਾਂ ਲਿੰਕ ਮੰਗੋ।",
+    noUsers: "ਹਾਲੇ ਕੋਈ ਵਰਤੋਂਕਾਰ ਨਹੀਂ। ਸਰਵਰ ਉੱਤੇ ਚਲਾਓ: python -m backend.targets user add NAME",
+    tabList: "ਸੂਚੀ", tabMap: "ਨਕਸ਼ਾ", add: "ਪਲਾਟ ਜੋੜੋ", scans: "ਸਕੈਨ", export: "CSV ਡਾਊਨਲੋਡ",
+    signOut: "ਸਾਈਨ ਆਊਟ", search: "PID ਜਾਂ ਨਾਂ", category: "ਕਿਸਮ", stage: "ਪੜਾਅ", area: "ਇਲਾਕਾ",
+    minFrost: "ਘੱਟੋ-ਘੱਟ ਕੋਰਾ ਸਕੋਰ", minIdle: "ਘੱਟੋ-ਘੱਟ ਖਾਲੀ ਏਕੜ", showOurs: "ਸਾਡੇ ਵੀ ਦਿਖਾਓ", all: "ਸਾਰੇ",
+    active: "ਚੱਲ ਰਹੇ", colour: "ਰੰਗ", byLand: "ਜ਼ਮੀਨ", byStage: "ਪੜਾਅ", byFrost: "ਕੋਰਾ",
+    pickHint: "ਨਕਸ਼ੇ ਉੱਤੇ ਪਲਾਟ ਤੇ ਕਲਿੱਕ ਕਰੋ…",
+    cols: { pid: "PID", area: "ਇਲਾਕਾ", category: "ਕਿਸਮ", land: "ਜ਼ਮੀਨ", acres: "ਏਕੜ",
+            idle: "ਖਾਲੀ", frost: "ਕੋਰਾ", safe: "ਘੱਟ ਖ਼ਤਰਾ", block: "ਟੁਕੜਾ", stage: "ਪੜਾਅ",
+            date: "ਅਗਲੀ ਤਾਰੀਖ਼" },
+    summary: (n, all, f) => `${all} ਵਿੱਚੋਂ ${n} · ਕੋਰਾ: ${f.done || 0} ਸਕੋਰ ਹੋਏ, ` +
+      `${(f.unscored || 0) + (f.rescore || 0)} ਉਡੀਕ ਵਿੱਚ${f.submitted ? ", 1 ਹੁਣ ਚੱਲ ਰਿਹਾ" : ""}`,
+    categories: { idle: "ਖਾਲੀ ਖੇਤੀ ਜ਼ਮੀਨ", orchard: "ਫਲਾਂ ਦਾ ਬਾਗ਼", vineyard: "ਅੰਗੂਰ / ਫ਼ਸਲ", other: "ਹੋਰ" },
+    land: { lapsed: "ਖੇਤੀ ਬੰਦ ਹੋਈ", partial: "ਕੁਝ ਹਿੱਸਾ ਖਾਲੀ", dry: "ਕਦੇ ਸਿੰਜੀ ਨਹੀਂ",
+            green: "ਖੇਤੀ ਹੋ ਰਹੀ", built: "ਇਮਾਰਤਾਂ / ਗ੍ਰੀਨਹਾਊਸ", minor: "ਛੋਟਾ", unknown: "ਡਾਟਾ ਨਹੀਂ" },
+    landWhy: {
+      lapsed: "ਪਹਿਲੀਆਂ ਗਰਮੀਆਂ ਵਿੱਚ ਹਰਾ, ਪਿਛਲੀਆਂ ਦੋ ਵਿੱਚ ਸੁੱਕਾ: ਇੱਥੇ ਖੇਤੀ ਬੰਦ ਹੋ ਗਈ।",
+      partial: "ਕੁਝ ਹਿੱਸੇ ਵਿੱਚ ਖੇਤੀ, ਅਤੇ ਲਾਉਣ ਜੋਗਾ ਖਾਲੀ ਟੁਕੜਾ।",
+      dry: "ਸੈਟੇਲਾਈਟ ਰਿਕਾਰਡ ਵਿੱਚ ਕਦੇ ਹਰਾ ਨਹੀਂ: ਸਿੰਚਾਈ ਨਹੀਂ ਦਿਸੀ। ਅੱਗੇ ਵਧਣ ਤੋਂ ਪਹਿਲਾਂ ਪਾਣੀ ਅਤੇ ਕੁਦਰਤੀ ਘਾਹ-ਮੈਦਾਨ ਦੀ ਜਾਂਚ ਕਰੋ।",
+      green: "ਪਿਛਲੀਆਂ ਗਰਮੀਆਂ ਵਿੱਚ ਹਰਾ: ਹੁਣ ਖੇਤੀ ਹੋ ਰਹੀ ਹੈ। 10 ਮੀਟਰ ਉੱਤੇ ਸੈਟੇਲਾਈਟ ਅੰਗੂਰ ਅਤੇ ਘਾਹ ਵਿੱਚ ਫ਼ਰਕ ਨਹੀਂ ਕਰ ਸਕਦਾ।",
+      built: "ਜ਼ਿਆਦਾਤਰ ਛੱਤਾਂ, ਪਲਾਸਟਿਕ ਜਾਂ ਬੱਜਰੀ।", minor: "ਖੇਤੀ ਨਹੀਂ, ਪਰ ਲਾਉਣ ਜੋਗਾ ਵੱਡਾ ਟੁਕੜਾ ਵੀ ਨਹੀਂ।",
+      unknown: "ਹਾਲੇ ਕਾਫ਼ੀ ਸਾਫ਼ ਗਰਮੀਆਂ ਨਹੀਂ ਦਿਸੀਆਂ (ਹੱਥੀਂ ਜੋੜਿਆ, ਜਾਂ ਸਕੈਨ ਨਹੀਂ ਹੋਇਆ)।" },
+    stages: { new: "ਨਵਾਂ", shortlisted: "ਚੁਣਿਆ", title_pulled: "ਟਾਈਟਲ ਕੱਢਿਆ",
+              letter_sent: "ਚਿੱਠੀ ਭੇਜੀ", talking: "ਗੱਲਬਾਤ", site_walk: "ਜ਼ਮੀਨ ਵੇਖੀ", offer: "ਪੇਸ਼ਕਸ਼",
+              signed: "ਸਮਝੌਤਾ ਹੋਇਆ", not_interested: "ਦਿਲਚਸਪੀ ਨਹੀਂ", do_not_contact: "ਸੰਪਰਕ ਨਾ ਕਰੋ",
+              ours: "ਸਾਡਾ" },
+    water: { unknown: "ਪਤਾ ਨਹੀਂ", district: "ਸਿੰਚਾਈ ਜ਼ਿਲ੍ਹਾ", licence: "ਪਾਣੀ ਲਾਇਸੈਂਸ",
+             well: "ਖੂਹ", none: "ਪਾਣੀ ਨਹੀਂ" },
+    events: { note: "ਨੋਟ", letter: "ਚਿੱਠੀ", call: "ਫ਼ੋਨ", visit: "ਮੁਲਾਕਾਤ", reply: "ਜਵਾਬ" },
+    sysEvents: { created: "ਬਣਾਇਆ", stage: "ਪੜਾਅ", category: "ਕਿਸਮ", edit: "ਬਦਲਿਆ" },
+    alr: "ALR ਵਿੱਚ", acresL: "ਏਕੜ", areaL: "ਇਲਾਕਾ", municipality: "ਨਗਰਪਾਲਿਕਾ",
+    summers: "ਗਰਮੀਆਂ ਦੀ ਹਰਿਆਲੀ (ਜੁਲਾਈ–ਅਗਸਤ ਵਿੱਚ ਪਲਾਟ ਦਾ ਹਰਾ ਹਿੱਸਾ)",
+    idleBlock: "ਸਭ ਤੋਂ ਵੱਡਾ ਖਾਲੀ ਟੁਕੜਾ", bright: "ਛੱਤਾਂ / ਪਲਾਸਟਿਕ", frostH: "ਕੋਰਾ (ਜ਼ਮੀਨ ਮੁਤਾਬਕ)",
+    frostScore: "ਕੋਰੇ ਦਾ ਸਕੋਰ", frostSafe: "ਘੱਟ ਖ਼ਤਰੇ ਵਾਲੇ ਏਕੜ", largestBlock: "ਸਭ ਤੋਂ ਵੱਡਾ ਘੱਟ ਖ਼ਤਰੇ ਵਾਲਾ ਟੁਕੜਾ",
+    highRisk: "ਵੱਧ ਖ਼ਤਰੇ ਵਾਲਾ ਹਿੱਸਾ", confidence: "ਭਰੋਸਾ", flags: "ਨੋਟ",
+    notScored: "ਹਾਲੇ ਕੋਰੇ ਦਾ ਸਕੋਰ ਨਹੀਂ: ਕਤਾਰ ਵਿੱਚ ਹੈ।", scoring: "ਹੁਣ ਸਕੋਰ ਹੋ ਰਿਹਾ ਹੈ…",
+    frostFailed: "ਸਕੋਰ ਨਹੀਂ ਹੋ ਸਕਿਆ: ", rescore: "ਦੁਬਾਰਾ ਸਕੋਰ ਕਰੋ", openFrost: "ਕੋਰੇ ਦਾ ਨਕਸ਼ਾ ਖੋਲ੍ਹੋ",
+    googleMaps: "Google Maps", scale: "ਸਾਡੇ ਬਾਗ਼: ",
+    structures: pct => `ਲਿਡਾਰ ਵਿੱਚ ${pct}% ਜ਼ਮੀਨ ਉੱਤੇ 3 ਮੀਟਰ ਤੋਂ ਉੱਚੀ ਚੀਜ਼ ਹੈ: ਰੁੱਖ, ਗ੍ਰੀਨਹਾਊਸ ਜਾਂ ਇਮਾਰਤਾਂ। ਤਸਵੀਰ ਵੇਖੋ।`,
+    frostDisclaimer: "ਸਾਫ਼, ਸ਼ਾਂਤ ਬਸੰਤ ਅਤੇ ਪਤਝੜ ਦੀਆਂ ਰਾਤਾਂ ਦਾ ਸਾਪੇਖ ਭੂਮੀ ਖ਼ਤਰਾ। ਕੋਰਾ ਨਾ ਪੈਣ ਦਾ ਵਾਅਦਾ ਨਹੀਂ, ਅਤੇ ਕੜਾਕੇ ਦੀ ਸਰਦੀ ਬਾਰੇ ਕੁਝ ਨਹੀਂ।",
+    landDisclaimer: "ਸੈਟੇਲਾਈਟ ਤੋਂ ਜ਼ਮੀਨ ਦੀ ਵਰਤੋਂ ਸਿਰਫ਼ ਪਹਿਲੀ ਛਾਂਟੀ ਹੈ। ਕਿਸੇ ਨੂੰ ਲਿਖਣ ਤੋਂ ਪਹਿਲਾਂ ਤਸਵੀਰ ਵੇਖੋ।",
+    tracking: "ਪੈਰਵੀ", label: "ਨਾਂ", assignedTo: "ਕਿਸ ਕੋਲ", nextAction: "ਅਗਲਾ ਕੰਮ",
+    nextDate: "ਤਾਰੀਖ਼", waterL: "ਪਾਣੀ", ownerName: "ਮਾਲਕ ਦਾ ਨਾਂ (ਟਾਈਟਲ ਤੋਂ)",
+    ownerAddress: "ਮਾਲਕ ਦਾ ਡਾਕ ਪਤਾ", ownerSource: "ਜਾਣਕਾਰੀ ਕਿੱਥੋਂ ਆਈ (ਜਿਵੇਂ LTSA ਟਾਈਟਲ, ਤਾਰੀਖ਼)",
+    notes: "ਨੋਟ", save: "ਸੇਵ ਕਰੋ", saved: "ਸੇਵ ਹੋ ਗਿਆ।", nothing: "ਕੋਈ ਤਬਦੀਲੀ ਨਹੀਂ।",
+    logH: "ਸੰਪਰਕ ਜਾਂ ਨੋਟ ਦਰਜ ਕਰੋ", log: "ਦਰਜ ਕਰੋ", history: "ਇਤਿਹਾਸ", printLetter: "ਚਿੱਠੀ…",
+    close: "ਬੰਦ ਕਰੋ", print: "ਛਾਪੋ", logLetter: "ਚਿੱਠੀ ਭੇਜੀ ਦਰਜ ਕਰੋ", letterLogged: "ਦਰਜ ਹੋ ਗਈ।",
+    dncWarn: "'ਸੰਪਰਕ ਨਾ ਕਰੋ' ਪੱਕਾ ਹੈ, ਬਦਲਿਆ ਨਹੀਂ ਜਾ ਸਕਦਾ। ਲਗਾਉਣਾ ਹੈ?",
+    scanHint: "ਸਕੈਨ ਇਲਾਕੇ ਦੇ 2 ਏਕੜ ਜਾਂ ਵੱਡੇ ਹਰ ਨਿੱਜੀ ALR ਪਲਾਟ ਲਈ ਅੱਠ ਗਰਮੀਆਂ ਦਾ ਸੈਟੇਲਾਈਟ ਡਾਟਾ ਪੜ੍ਹਦਾ ਹੈ। ਕੁਝ ਮਿੰਟ ਲੱਗਦੇ ਹਨ; ਫਿਰ ਕੋਰੇ ਦੇ ਸਕੋਰ ਰਾਤ ਨੂੰ ਇੱਕ-ਇੱਕ ਪਲਾਟ ਕਰਕੇ ਆਉਂਦੇ ਹਨ।",
+    startScan: "ਸਕੈਨ ਸ਼ੁਰੂ ਕਰੋ", scanStarted: "ਸਕੈਨ ਸ਼ੁਰੂ ਹੋ ਗਿਆ।", running: "ਚੱਲ ਰਿਹਾ", done: "ਮੁਕੰਮਲ",
+    failed: "ਅਸਫਲ", newTargets: "ਨਵੇਂ ਪਲਾਟ",
+    addTitle: "ਪਲਾਟ ਜੋੜੋ", addPidOrAddress: "PID (###-###-###) ਜਾਂ ਗਲੀ ਦਾ ਪਤਾ",
+    town: "ਸ਼ਹਿਰ (ਪਤੇ ਲਈ)", pickOnMap: "ਨਕਸ਼ੇ ਤੋਂ ਚੁਣੋ", whichParcel: "ਤੁਹਾਡਾ ਮਤਲਬ ਕਿਹੜਾ ਪਲਾਟ ਹੈ?",
+    added: "ਜੋੜ ਦਿੱਤਾ।", working: "ਚੱਲ ਰਿਹਾ ਹੈ…", noTargets: "ਕੋਈ ਪਲਾਟ ਨਹੀਂ ਮਿਲਿਆ। ਸਕੈਨ ਸ਼ੁਰੂ ਕਰੋ ਜਾਂ ਫਿਲਟਰ ਬਦਲੋ।",
+  },
+};
+const FLAGS = {
+  en: { low_coverage: "partial lidar coverage", canopy_present: "trees or buildings present",
+        buffer_inadequate: "cold air may come from beyond the analysed ground",
+        upslope_nodata: "upslope ground has no lidar", weak_floor: "valley floor uncertain",
+        water_in_parcel: "water in the parcel", no_plantable_land: "no plantable land",
+        floor_from_block: "valley floor found from the surrounding ground" },
+  pa: { low_coverage: "ਅਧੂਰਾ ਲਿਡਾਰ ਡਾਟਾ", canopy_present: "ਰੁੱਖ ਜਾਂ ਇਮਾਰਤਾਂ ਹਨ",
+        buffer_inadequate: "ਠੰਢੀ ਹਵਾ ਵਿਸ਼ਲੇਸ਼ਣ ਤੋਂ ਬਾਹਰੋਂ ਆ ਸਕਦੀ ਹੈ",
+        upslope_nodata: "ਉੱਪਰਲੀ ਢਲਾਣ ਦਾ ਲਿਡਾਰ ਨਹੀਂ", weak_floor: "ਘਾਟੀ ਦਾ ਤਲ ਪੱਕਾ ਨਹੀਂ",
+        water_in_parcel: "ਪਲਾਟ ਵਿੱਚ ਪਾਣੀ", no_plantable_land: "ਲਾਉਣ ਯੋਗ ਜ਼ਮੀਨ ਨਹੀਂ",
+        floor_from_block: "ਘਾਟੀ ਦਾ ਤਲ ਆਲੇ-ਦੁਆਲੇ ਤੋਂ ਲੱਭਿਆ" },
+};
+const LAND_COLOURS = { lapsed: "#ffb300", partial: "#ffd54f", dry: "#d7ccc8", green: "#7cb342",
+                       built: "#78909c", minor: "#78909c", unknown: "#9e9e9e" };
+const CATEGORY_COLOURS = { idle: "#ffb300", orchard: "#26a69a", vineyard: "#7cb342", other: "#78909c" };
+const STAGE_COLOURS = { new: "#b0bec5", shortlisted: "#4fc3f7", title_pulled: "#29b6f6",
+  letter_sent: "#ba68c8", talking: "#ff7043", site_walk: "#ffa726", offer: "#ffca28",
+  signed: "#66bb6a", not_interested: "#616161", do_not_contact: "#e53935", ours: "#ffffff" };
+const ACTIVE = ["new", "shortlisted", "title_pulled", "letter_sent", "talking", "site_walk", "offer"];
+const LANG_KEY = "vta_lang_v1", TOKEN_KEY = "vta_targets_token", COLOUR_KEY = "vta_targets_colour";
+
+let lang = "en", token = null, me = null, targets = [], selected = null, sort = { key: "frost", dir: -1 };
+let layer = null, pickMode = false, scanTimer = null;
+
+const $ = id => document.getElementById(id);
+function store(k, v) { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) { /* private mode */ } }
+function load(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+function t(key) { const v = I18N[lang][key]; return v === undefined ? I18N.en[key] : v; }
+function tt(group, key) { return (I18N[lang][group] || {})[key] || I18N.en[group][key] || key; }
+// Build DOM without innerHTML: user text always lands as text.
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === "class") el.className = v;
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (k === "style") el.setAttribute("style", v);
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const kid of kids.flat()) {
+    if (kid === null || kid === undefined || kid === false) continue;
+    el.appendChild(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+  }
+  return el;
+}
+const num = (v, nd = 1) => (v === null || v === undefined) ? "–" : Number(v).toFixed(nd);
+const chip = (text, colour) => h("span", { class: "chip", style: `background:${colour}` }, text);
+
+// ------------------------------------------------------------------- the API
+async function api(path, opts = {}) {
+  const headers = Object.assign({ Authorization: "Bearer " + token }, opts.headers || {});
+  if (opts.json !== undefined) { headers["Content-Type"] = "application/json"; opts.body = JSON.stringify(opts.json); }
+  const r = await fetch(path, Object.assign({}, opts, { headers }));
+  if (r.status === 401 || r.status === 403 || r.status === 503) {
+    const why = r.status === 503 ? t("noUsers") : r.status === 403 ? t("signinBad") : t("signinText");
+    if (r.status === 403) { store(TOKEN_KEY, null); token = null; }
+    showSignin(why);
+    throw new Error(why);
+  }
+  if (!r.ok) {
+    let detail = r.statusText;
+    try { detail = (await r.json()).detail; } catch (e) { /* not json */ }
+    const err = new Error(typeof detail === "string" ? detail : (detail && detail.message) || r.statusText);
+    err.detail = detail; err.status = r.status;
+    throw err;
+  }
+  return opts.raw ? r : r.json();
+}
+
+function readToken() {
+  const m = location.hash.match(/(?:^#|&)t=([A-Za-z0-9_\-]{20,200})/);
+  if (m) {
+    store(TOKEN_KEY, m[1]);
+    history.replaceState(null, "", location.pathname + location.search);
+    return m[1];
+  }
+  return load(TOKEN_KEY);
+}
+
+function showSignin(message) {
+  $("app").hidden = true;
+  $("signin").hidden = false;
+  if (message) $("signin").querySelector("[data-t=signinText]").textContent = message;
+}
+
+// ------------------------------------------------------------------ language
+function applyLang() {
+  document.documentElement.setAttribute("lang", lang);
+  document.querySelectorAll("[data-t]").forEach(el => {
+    const v = t(el.dataset.t);
+    if (typeof v === "string") el.textContent = v;
+  });
+  document.querySelectorAll("#lang button").forEach(b => b.classList.toggle("on", b.dataset.lang === lang));
+  document.title = t("title");
+  if (me) { fillSelects(); renderHead(); renderList(); if (selected) renderDetail(selected); }
+}
+document.querySelectorAll("#lang button").forEach(b => b.onclick = () => {
+  lang = b.dataset.lang === "pa" ? "pa" : "en"; store(LANG_KEY, lang); applyLang();
+});
+
+function fillSelects() {
+  const keep = id => $(id).value;
+  const set = (id, options, value) => {
+    const el = $(id); el.textContent = "";
+    for (const [v, label] of options) el.appendChild(h("option", { value: v }, label));
+    if (value !== undefined && [...el.options].some(o => o.value === value)) el.value = value;
+  };
+  set("fCategory", [["", t("all")], ...me.categories.map(c => [c, tt("categories", c)])], keep("fCategory"));
+  set("fStage", [["active", t("active")], ["", t("all")], ...me.stages.map(s => [s, tt("stages", s)])],
+      keep("fStage") || "active");
+  set("fArea", [["", t("all")], ...me.areas.map(a => [a.key, a.name]), ["other", "–"]], keep("fArea"));
+  set("scanArea", me.areas.map(a => [a.key, `${a.name} (${a.km2} km²)`]), keep("scanArea"));
+  set("addCategory", me.categories.map(c => [c, tt("categories", c)]), keep("addCategory") || "idle");
+  $("fOurs").checked = $("fOurs").checked;
+}
+
+// ---------------------------------------------------------------- the list
+const COLS = [
+  ["pid", r => r.pid, false], ["area", r => r.area || "", false],
+  ["category", r => r.category, false], ["land", r => r.land_status || "", false],
+  ["acres", r => r.acres ?? -1, true], ["idle", r => r.largest_idle_acres ?? -1, true],
+  ["frost", r => r.frost_score ?? -1, true], ["safe", r => r.frost_safe_acres ?? -1, true],
+  ["block", r => r.largest_safe_acres ?? -1, true], ["stage", r => me.stages.indexOf(r.stage), false],
+  ["date", r => r.next_action_date || "9999", false],
+];
+function renderHead() {
+  const tr = $("thead"); tr.textContent = "";
+  for (const [key, , isNum] of COLS) {
+    tr.appendChild(h("th", { class: (isNum ? "num " : "") + (sort.key === key ? "sorted" : ""),
+      onclick: () => { sort = { key, dir: sort.key === key ? -sort.dir : (isNum ? -1 : 1) }; renderHead(); renderList(); } },
+      tt("cols", key), sort.key === key ? (sort.dir > 0 ? " ▲" : " ▼") : ""));
+  }
+}
+function visible() {
+  const q = $("fSearch").value.trim().toLowerCase(), cat = $("fCategory").value, st = $("fStage").value,
+        area = $("fArea").value, minF = parseFloat($("fFrost").value), minI = parseFloat($("fIdle").value);
+  return targets.filter(r =>
+    (!q || r.pid.includes(q) || (r.label || "").toLowerCase().includes(q)) &&
+    (!cat || r.category === cat) &&
+    (st === "" ? true : st === "active" ? (ACTIVE.includes(r.stage) || r.stage === "ours") : r.stage === st) &&
+    (!area || (r.area || "other") === area) &&
+    (isNaN(minF) || (r.frost_score ?? -1) >= minF) &&
+    (isNaN(minI) || (r.largest_idle_acres ?? 0) >= minI));
+}
+function renderList() {
+  const rows = visible();
+  const key = COLS.find(c => c[0] === sort.key)[1];
+  rows.sort((a, b) => { const x = key(a), y = key(b); return (x < y ? -1 : x > y ? 1 : 0) * sort.dir; });
+  const body = $("tbody"); body.textContent = "";
+  if (!rows.length) body.appendChild(h("tr", null, h("td", { colspan: COLS.length, class: "muted" }, t("noTargets"))));
+  for (const r of rows) {
+    body.appendChild(h("tr", { class: "row" + (selected === r.pid ? " sel" : ""), onclick: () => select(r.pid, true) },
+      h("td", null, r.label ? `${r.label}` : r.pid), h("td", null, r.area || "–"),
+      h("td", null, chip(tt("categories", r.category), CATEGORY_COLOURS[r.category] || "#999")),
+      h("td", null, r.land_status ? tt("land", r.land_status) : "–"),
+      h("td", { class: "num" }, num(r.acres)), h("td", { class: "num" }, num(r.largest_idle_acres)),
+      h("td", { class: "num" }, r.frost_status === "submitted" ? "…" : num(r.frost_score, 0)),
+      h("td", { class: "num" }, num(r.frost_safe_acres)), h("td", { class: "num" }, num(r.largest_safe_acres)),
+      h("td", null, chip(tt("stages", r.stage), STAGE_COLOURS[r.stage] || "#999")),
+      h("td", null, r.next_action_date || "")));
+  }
+  $("summary").textContent = I18N[lang].summary(rows.length, targets.length, me.frost || {});
+  drawMap(rows);
+}
+["fSearch", "fCategory", "fStage", "fArea", "fFrost", "fIdle"].forEach(id => $(id).addEventListener("input", renderList));
+$("fOurs").addEventListener("change", () => refresh());
+
+// ------------------------------------------------------------------ the map
+const map = L.map("map", { zoomControl: true, preferCanvas: true }).setView([49.2, -119.55], 11);
+L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+  { maxZoom: 19, attribution: "Esri World Imagery" }).addTo(map);
+function colourOf(r) {
+  const mode = $("colourBy").value;
+  if (mode === "stage") return STAGE_COLOURS[r.stage] || "#999";
+  if (mode === "frost") {
+    if (r.frost_score === null || r.frost_score === undefined) return "#9e9e9e";
+    const s = Math.max(0, Math.min(1, (r.frost_score - 20) / 60));
+    return `hsl(${Math.round(s * 110)}, 85%, 52%)`;
+  }
+  return r.category === "idle" ? (LAND_COLOURS[r.land_status] || CATEGORY_COLOURS.idle) : (CATEGORY_COLOURS[r.category] || "#999");
+}
+let fitted = false;
+function drawMap(rows) {
+  if (layer) layer.remove();
+  const feats = rows.filter(r => r.geometry).map(r => ({ type: "Feature", geometry: r.geometry, properties: { pid: r.pid } }));
+  const byPid = Object.fromEntries(rows.map(r => [r.pid, r]));
+  layer = L.geoJSON({ type: "FeatureCollection", features: feats }, {
+    style: f => { const r = byPid[f.properties.pid]; const sel = r.pid === selected;
+      return { color: sel ? "#ffffff" : colourOf(r), weight: sel ? 4 : 2, fillColor: colourOf(r), fillOpacity: sel ? .25 : .15 }; },
+    onEachFeature: (f, l) => l.on("click", e => { if (pickMode) return; L.DomEvent.stop(e); select(f.properties.pid, false); }),
+  }).addTo(map);
+  if (!fitted && feats.length) { map.fitBounds(layer.getBounds(), { padding: [20, 20] }); fitted = true; }
+}
+$("colourBy").addEventListener("change", () => { store(COLOUR_KEY, $("colourBy").value); renderList(); });
+
+// ------------------------------------------------------------------- detail
+async function select(pid, fromList) {
+  selected = pid;
+  renderList();
+  try { renderDetail(pid, await api(`/targets/api/targets/${pid}`)); } catch (e) { return; }
+  const r = targets.find(x => x.pid === pid);
+  if (fromList && r && r.geometry && layer) {
+    layer.eachLayer(l => { if (l.feature.properties.pid === pid) map.fitBounds(l.getBounds(), { maxZoom: 17, padding: [40, 40] }); });
+  }
+  if (!fromList) document.body.dataset.tab = "map";
+}
+let current = null;
+function renderDetail(pid, d) {
+  if (d) current = d;
+  d = current;
+  if (!d || d.pid !== pid) return;
+  const box = $("detail"); box.hidden = false; box.textContent = "";
+  const close = h("button", { class: "close", type: "button", onclick: () => { box.hidden = true; selected = null; renderList(); } }, t("close"));
+  box.appendChild(close);
+  box.appendChild(h("h2", null, d.label ? `${d.label} · ${d.pid}` : d.pid));
+  box.appendChild(h("div", { class: "muted" }, `${d.area || "–"} · ${num(d.acres)} ac`,
+    d.alr_pct !== null && d.alr_pct !== undefined ? ` · ${t("alr")} ${num(d.alr_pct, 0)}%` : ""));
+  const links = h("div", { class: "row-actions" });
+  if (d.lat && d.lon) links.appendChild(h("a", { href: `https://www.google.com/maps?q=${d.lat},${d.lon}&t=k`, target: "_blank", rel: "noopener noreferrer" }, t("googleMaps")));
+  if (d.job_id && d.frost_status === "done") links.appendChild(h("a", { href: `/?job=${d.job_id}`, target: "_blank", rel: "noopener" }, t("openFrost")));
+  links.appendChild(h("button", { type: "button", onclick: () => openLetter(d.pid), disabled: ["do_not_contact", "ours"].includes(d.stage) || d.category === "other" }, t("printLetter")));
+  box.appendChild(links);
+
+  // land use
+  box.appendChild(h("h3", null, tt("categories", d.category), d.land_status ? ` · ${tt("land", d.land_status)}` : ""));
+  if (d.land_status) box.appendChild(h("div", null, tt("landWhy", d.land_status)));
+  const hist = d.history || {};
+  const years = Object.keys(hist).sort();
+  if (years.length) {
+    box.appendChild(h("div", { class: "muted", style: "margin-top:8px;font-size:12.5px" }, t("summers")));
+    box.appendChild(h("div", { class: "bars" }, years.map(y => {
+      const v = hist[y];
+      return h("div", { class: "bar" + (v === null ? " none" : ""), title: v === null ? `${y}: –` : `${y}: ${num(v, 0)}%` },
+        h("div", { style: `height:${v === null ? 3 : Math.max(2, v)}%` }), "’" + String(y).slice(2));
+    })));
+  }
+  box.appendChild(h("div", { class: "grid2", style: "margin-top:8px" },
+    h("span", null, t("idleBlock")), h("span", null, `${num(d.largest_idle_acres)} ac`),
+    h("span", null, t("bright")), h("span", null, `${num(d.bright_pct, 0)}%`)));
+  box.appendChild(h("div", { class: "muted", style: "font-size:12px;margin-top:4px" }, t("landDisclaimer")));
+
+  // frost
+  box.appendChild(h("h3", null, t("frostH")));
+  if (d.frost_status === "done") {
+    const flags = (d.flags || []).map(f => (FLAGS[lang] || FLAGS.en)[f] || FLAGS.en[f] || f.replace(/_/g, " "));
+    box.appendChild(h("div", { class: "grid2" },
+      h("span", null, t("frostScore")), h("span", null, h("strong", null, num(d.frost_score, 0)), " / 100"),
+      h("span", null, t("frostSafe")), h("span", null, `${num(d.frost_safe_acres)} ac`),
+      h("span", null, t("largestBlock")), h("span", null, `${num(d.largest_safe_acres)} ac`),
+      h("span", null, t("highRisk")), h("span", null, `${num(d.pct_high_risk, 0)}%`),
+      h("span", null, t("confidence")), h("span", null, d.confidence || "–"),
+      flags.length ? h("span", null, t("flags")) : null, flags.length ? h("span", null, flags.join(" · ")) : null));
+    if (d.canopy_acres && d.scorable_acres && ["idle", "other"].includes(d.category)) {
+      const pct = Math.round(100 * d.canopy_acres / d.scorable_acres);
+      if (pct >= 30) box.appendChild(h("div", { class: "warnbox" }, I18N[lang].structures(pct)));
+    }
+  } else if (d.frost_status === "submitted") box.appendChild(h("div", null, t("scoring")));
+  else if (d.frost_status === "failed" || d.frost_status === "needs_confirmation") box.appendChild(h("div", { class: "warnbox" }, t("frostFailed"), d.frost_error || ""));
+  else box.appendChild(h("div", { class: "muted" }, t("notScored")));
+  if (me.scale && me.scale.length) box.appendChild(h("div", { class: "muted", style: "font-size:12.5px;margin-top:6px" },
+    t("scale"), me.scale.map(s => `${s.name} ${num(s.frost_score, 0)}`).join(" · ")));
+  box.appendChild(h("div", { class: "muted", style: "font-size:12px;margin-top:4px" }, t("frostDisclaimer")));
+  if (d.frost_status !== "submitted") box.appendChild(h("div", { class: "row-actions" },
+    h("button", { type: "button", onclick: async () => { await api(`/targets/api/targets/${d.pid}/rescore`, { method: "POST" }); await refresh(d.pid); } }, t("rescore"))));
+
+  // tracking
+  box.appendChild(h("h3", null, t("tracking")));
+  const sel = (name, options, value) => h("select", { name }, options.map(([v, label]) => {
+    const o = h("option", { value: v }, label); if (v === value) o.selected = true; return o; }));
+  const inp = (name, value, type) => h("input", { name, type: type || "text", value: value || "" });
+  const form = h("form", { class: "track", onsubmit: e => { e.preventDefault(); save(d, form); } },
+    h("label", null, t("stage"), sel("stage", me.stages.map(s => [s, tt("stages", s)]), d.stage)),
+    h("label", null, t("category"), sel("category", me.categories.map(c => [c, tt("categories", c)]), d.category)),
+    h("label", null, t("label"), inp("label", d.label)),
+    h("label", null, t("assignedTo"), inp("assigned_to", d.assigned_to)),
+    h("label", null, t("nextAction"), inp("next_action", d.next_action)),
+    h("label", null, t("nextDate"), inp("next_action_date", d.next_action_date, "date")),
+    h("label", null, t("waterL"), sel("water", me.water.map(w => [w, tt("water", w)]), d.water)),
+    h("label", null, t("ownerSource"), inp("owner_source", d.owner_source)),
+    h("label", { class: "full" }, t("ownerName"), inp("owner_name", d.owner_name)),
+    h("label", { class: "full" }, t("ownerAddress"), h("textarea", { name: "owner_mailing_address", rows: 3 }, d.owner_mailing_address || "")),
+    h("label", { class: "full" }, t("notes"), h("textarea", { name: "notes", rows: 4 }, d.notes || "")),
+    h("div", { class: "row-actions full", style: "grid-column:1 / -1" },
+      h("button", { type: "submit", class: "primary" }, t("save")), h("span", { class: "status", id: "saveStatus" })));
+  if (d.stage === "do_not_contact") form.querySelector("[name=stage]").disabled = true;
+  box.appendChild(form);
+
+  // contacts
+  box.appendChild(h("h3", null, t("logH")));
+  const kind = sel("kind", Object.keys(I18N.en.events).map(k => [k, tt("events", k)]), "note");
+  const text = h("input", { type: "text", maxlength: 2000, style: "flex:1;min-width:160px" });
+  const st = h("span", { class: "status" });
+  box.appendChild(h("div", { class: "row-actions" }, kind, text,
+    h("button", { type: "button", onclick: async () => {
+      try { await api(`/targets/api/targets/${d.pid}/events`, { method: "POST", json: { kind: kind.value, detail: text.value || null } });
+            await refresh(d.pid); } catch (e) { st.textContent = e.message; st.className = "status err"; } } }, t("log")), st));
+
+  // history
+  box.appendChild(h("h3", null, t("history")));
+  box.appendChild(h("ul", { class: "events" }, (d.events || []).map(e => h("li", null,
+    h("div", { class: "when" }, `${(e.at || "").replace("T", " ").slice(0, 16)} · ${e.by}`),
+    h("div", null, h("strong", null, I18N[lang].events[e.kind] || I18N[lang].sysEvents[e.kind] || e.kind),
+      e.detail ? ": " + e.detail : "")))));
+}
+
+async function save(d, form) {
+  const status = $("saveStatus");
+  const fields = ["stage", "category", "label", "assigned_to", "next_action", "next_action_date", "water",
+                  "owner_name", "owner_mailing_address", "owner_source", "notes"];
+  const changes = {};
+  for (const f of fields) {
+    const el = form.elements[f]; if (!el || el.disabled) continue;
+    const v = el.value.trim() === "" ? null : el.value;
+    const old = d[f] === undefined ? null : d[f];
+    if ((v || null) !== (old || null)) changes[f] = v;
+  }
+  if (!Object.keys(changes).length) { status.textContent = t("nothing"); return; }
+  if (changes.stage === "do_not_contact" && !confirm(t("dncWarn"))) return;
+  try {
+    await api(`/targets/api/targets/${d.pid}`, { method: "PATCH", json: changes });
+    await refresh(d.pid);
+    $("saveStatus").textContent = t("saved");
+  } catch (e) { status.textContent = e.message; status.className = "status err"; }
+}
+
+// ------------------------------------------------------------------- letters
+let letterPid = null;
+async function openLetter(pid) {
+  try {
+    const L_ = await api(`/targets/api/targets/${pid}/letter`);
+    letterPid = pid;
+    $("letterText").textContent = L_.text;
+    $("letterWarn").textContent = (L_.warnings || []).join(" ");
+    $("letterView").hidden = false;
+  } catch (e) { alert(e.message); }
+}
+$("btnPrint").onclick = () => window.print();
+$("btnLetterClose").onclick = () => { $("letterView").hidden = true; };
+$("btnLetterSent").onclick = async () => {
+  try { await api(`/targets/api/targets/${letterPid}/events`, { method: "POST", json: { kind: "letter", detail: null } });
+        $("letterWarn").textContent = t("letterLogged"); await refresh(letterPid); }
+  catch (e) { $("letterWarn").textContent = e.message; }
+};
+
+// --------------------------------------------------------------------- scans
+async function loadScans() {
+  const s = await api("/targets/api/scans");
+  const list = $("scanList"); list.textContent = "";
+  let running = false;
+  for (const x of s.scans) {
+    running = running || x.status === "running";
+    const counts = x.counts ? Object.entries(x.counts).filter(([, n]) => n).map(([k, n]) =>
+      k === "new_targets" ? `${n} ${t("newTargets")}` : `${k} ${n}`).join(", ") : "";
+    list.appendChild(h("li", null, h("strong", null, x.name || x.area), " · ",
+      x.status === "running" ? `${t("running")}: ${x.step}${x.detail ? " " + x.detail : ""}` : t(x.status) || x.status,
+      h("div", { class: "muted" }, `${(x.started_at || "").replace("T", " ").slice(0, 16)} · ${x.started_by}`,
+        counts ? ` · ${counts}` : "", x.error ? ` · ${x.error}` : "")));
+  }
+  $("btnStartScan").disabled = running;
+  clearTimeout(scanTimer);
+  if (running) scanTimer = setTimeout(async () => { await loadScans(); }, 5000);
+  else if (scanTimer !== null) { scanTimer = null; await refresh(); }
+}
+$("btnScans").onclick = async () => { $("dlgScans").showModal(); await loadScans(); };
+$("btnStartScan").onclick = async () => {
+  try { await api("/targets/api/scans", { method: "POST", json: { area: $("scanArea").value } });
+        $("scanStatus").textContent = t("scanStarted"); scanTimer = 0; await loadScans(); }
+  catch (e) { $("scanStatus").textContent = e.message; }
+};
+
+// --------------------------------------------------------------- add parcel
+async function addParcel(body) {
+  const st = $("addStatus"), cands = $("addCandidates");
+  st.textContent = t("working"); cands.textContent = "";
+  try {
+    const r = await api("/targets/api/targets", { method: "POST", json: Object.assign({ category: $("addCategory").value }, body) });
+    st.textContent = t("added"); await refresh(r.pid); select(r.pid, true);
+  } catch (e) {
+    if (e.status === 409 && e.detail && e.detail.candidates) {
+      st.textContent = t("whichParcel") + " " + (e.detail.reasons || []).join("; ");
+      for (const c of e.detail.candidates) cands.appendChild(h("li", null,
+        h("button", { type: "button", onclick: () => addParcel({ pid: c.pid }) }, `${c.pid} · ${num(c.acres)} ac`),
+        c.distance_m !== null && c.distance_m !== undefined ? ` · ${num(c.distance_m, 0)} m` : ""));
+    } else st.textContent = e.message;
+  }
+}
+$("btnAdd").onclick = () => { $("addStatus").textContent = ""; $("addCandidates").textContent = ""; $("dlgAdd").showModal(); };
+$("btnAddGo").onclick = () => {
+  const q = $("addQuery").value.trim(); if (!q) return;
+  addParcel(/^\d{3}-?\d{3}-?\d{3}$/.test(q) ? { pid: q } : { address: q, town: $("addTown").value.trim() || null });
+};
+$("btnPick").onclick = () => { $("dlgAdd").close(); pickMode = true; $("pickHint").hidden = false; document.body.dataset.tab = "map"; };
+map.on("click", e => {
+  if (!pickMode) return;
+  pickMode = false; $("pickHint").hidden = true; $("dlgAdd").showModal();
+  addParcel({ lat: +e.latlng.lat.toFixed(6), lon: +e.latlng.lng.toFixed(6) });
+});
+document.querySelectorAll("dialog [data-close]").forEach(b => b.onclick = () => b.closest("dialog").close());
+
+// -------------------------------------------------------------------- export
+$("btnExport").onclick = async () => {
+  try {
+    const r = await api("/targets/api/export.csv", { raw: true });
+    const url = URL.createObjectURL(await r.blob());
+    const a = h("a", { href: url, download: `land-targets-${new Date().toISOString().slice(0, 10)}.csv` });
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+  } catch (e) { alert(e.message); }
+};
+
+// ---------------------------------------------------------------------- misc
+document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
+  document.body.dataset.tab = b.dataset.tab;
+  document.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("on", x === b));
+  if (b.dataset.tab === "map") setTimeout(() => map.invalidateSize(), 50);
+});
+$("btnSignout").onclick = () => { store(TOKEN_KEY, null); token = null; showSignin(t("signinText")); };
+
+async function refresh(keepPid) {
+  const [m, list] = await Promise.all([api("/targets/api/me"), api(`/targets/api/targets?include_ours=${$("fOurs").checked}`)]);
+  me = m; targets = list.targets;
+  renderList();
+  if (keepPid) { selected = keepPid; renderDetail(keepPid, await api(`/targets/api/targets/${keepPid}`)); }
+}
+
+async function start() {
+  lang = load(LANG_KEY) === "pa" ? "pa" : "en";
+  const colour = load(COLOUR_KEY); if (colour) $("colourBy").value = colour;
+  applyLang();
+  token = readToken();
+  if (!token) { showSignin(t("signinText")); return; }
+  try { me = await api("/targets/api/me"); } catch (e) { return; }
+  $("signin").hidden = true; $("app").hidden = false;
+  $("who").textContent = me.user;
+  map.attributionControl.addAttribution(me.attribution.replace(/</g, ""));
+  setTimeout(() => map.invalidateSize(), 50);
+  fillSelects(); renderHead(); applyLang();
+  await refresh();
+}
+start();
+</script>
+</body>
+</html>

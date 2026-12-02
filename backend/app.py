@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from . import jobs
 from .pipeline import run as pipeline_run
 from .pipeline import scoring, zonal
+from .targets.api import TargetsService
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # VTA_DATA_DIR points uploads/ and output/ at a mounted volume when the app
@@ -30,14 +31,21 @@ os.makedirs(OUTPUT, exist_ok=True)
 # with ONE uvicorn worker process: a second process would start a second queue.
 PARCEL_JOBS = jobs.ParcelJobs(OUTPUT)
 
+# Land targets (backend/targets/): the tracker at /targets/, its data in DATA/targets/ (never
+# under OUTPUT, which is served publicly). Its frost scores use the parcel-job queue above.
+TARGETS = TargetsService(DATA, FRONTEND, PARCEL_JOBS)
+
 
 @asynccontextmanager
 async def lifespan(_app):
     PARCEL_JOBS.start()
+    TARGETS.start()
     yield
+    TARGETS.stop()
 
 
 app = FastAPI(title="Vineyard Terrain Analyzer", lifespan=lifespan)
+app.include_router(TARGETS.router)
 
 # The static frontend is served from the vineyard site (hbbrosvineyards.com
 # /frost) while this API runs on its own host, so browsers send cross-origin
