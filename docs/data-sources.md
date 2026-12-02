@@ -4,9 +4,11 @@ Every source below was checked with a live call before code was built on it (Oct
 Field names in the code are the ones seen in these responses; nothing is guessed. Trimmed
 copies of the responses used by the tests live in `tests/fixtures/`.
 
-The server may only reach the three HTTPS hosts in `backend/pipeline/net.py`
-(`ALLOWED_HOSTS`): the object store, the DataBC WFS and the BC Address Geocoder. NRCan is
-reached once, by hand, by the CLSS import (`backend/pipeline/clss.py`).
+The server may only reach the HTTPS hosts in `backend/pipeline/net.py` (`ALLOWED_HOSTS`):
+the object store, the DataBC WFS and the BC Address Geocoder for the parcel path, plus the
+Earth Search STAC API and its Sentinel-2 bucket for the land-targets scan (checked live in
+November 2026, sections at the end). NRCan is reached once, by hand, by the CLSS import
+(`backend/pipeline/clss.py`).
 
 ## LidarBC object store
 
@@ -167,6 +169,113 @@ Each zip holds eleven layers (`Administrative_Area`, `Ancillary_Line`, `Condo_En
 The lot under the Black Sage test point is 26,076 ac: the unsubdivided remainder of the
 reserve. Lots over 2,000 ac are never offered as a listing's parcel; a drawn boundary is
 asked for instead.
+
+## Land targets: Sentinel-2 through Earth Search
+
+`https://earth-search.aws.element84.com/v1/search`, STAC API, public, no key. Searched with
+GET (`collections`, `bbox` in degrees, `datetime`, `limit`); further pages are the `next`
+link, also a GET, and only links back to the same `/search?` are followed.
+
+- **Collection `sentinel-2-c1-l2a`** (Collection 1: one processing baseline for the whole
+  archive, so summers compare). **It has no summer 2022 over the valley**: 0 items for July and
+  August 2022 over Oliver, against 50 in the older `sentinel-2-l2a`. The scan reads eight
+  summers so that seven have data, and does not mix in the older collection, which has a
+  different host and offset rules.
+- Over Oliver each date comes twice, as tiles `11ULQ` (UTM 11, `proj:epsg` 32611) and `10UGV`
+  (UTM 10). 11ULQ reaches west only to about -119.75°, enough for Summerland to Osoyoos
+  but not Keremeos. Reads are warped onto one UTM 11 grid per area: the UTM 11 tile first, then
+  the other tile for anything it did not cover.
+- Summer 2025 over the Oliver box: 60 items, about 30 dates from S2A, S2B and S2C. Tile-level
+  `eo:cloud_cover` ranged from 0 to 92 %: 31 Aug 2025 was 90-92 % (the recorded fixture),
+  11 Aug was 0-1.4 %.
+
+Fields read (`landuse.parse_item`): `id` (`S2B_T11ULQ_20250811T185350_L2A`: satellite, tile,
+sensing time; the two tiles of one pass share the time), `properties.eo:cloud_cover`,
+`properties.proj:epsg`, and `assets.{blue,red,nir,scl}.href` with `assets.red.raster:bands`:
+
+```json
+{"red": {"href": "https://e84-earth-search-sentinel-data.s3.us-west-2.amazonaws.com/sentinel-2-c1-l2a/11/U/LQ/2025/8/S2B_T11ULQ_20250811T185350_L2A/B04.tif",
+         "raster:bands": [{"nodata": 0, "data_type": "uint16", "spatial_resolution": 10,
+                           "scale": 0.0001, "offset": -0.1}]},
+ "scl": {"href": ".../S2B_T11ULQ_20250811T185350_L2A/SCL.tif",
+         "raster:bands": [{"nodata": 0, "data_type": "uint8", "spatial_resolution": 20}]}}
+```
+
+### Scene files
+
+`https://e84-earth-search-sentinel-data.s3.us-west-2.amazonaws.com`, public Cloud-Optimized
+GeoTIFFs, read over GDAL `/vsicurl/` with `tiles.GDAL_ENV`. A windowed read of three bands for
+2 km² took about 2 s. Every URL must match `landuse.HREF_RE` (this bucket, this collection,
+the item's own folder, B02/B04/B08/SCL) before GDAL opens it.
+
+- 10 m bands `B02` (blue), `B04` (red), `B08` (NIR): 10980 x 10980, uint16, origin (300000,
+  5500020) in EPSG:32611. The scan grid snaps to 10 m in the same CRS, so UTM 11 tiles map one
+  to one.
+- **Reflectance = DN × 0.0001 − 0.1**; DN 0 is no data. Leaving out the −0.1 offset would pull
+  every NDVI toward zero.
+- `SCL` (20 m, uint8): the cells kept are 4 vegetation, 5 not vegetated, 6 water and
+  7 unclassified. Clouds (8, 9), cirrus (10), cloud shadow (3), dark areas (2), snow (11) and
+  defects (0, 1) are masked.
+
+Contains modified Copernicus Sentinel data; the tracker page shows the attribution line.
+
+## Land targets: the ALR and parcel counts (DataBC WFS)
+
+Same WFS as above.
+
+- **ALR**: `pub:WHSE_LEGAL_ADMIN_BOUNDARIES.OATS_ALR_POLYS`, fields `ALR_POLY_ID`, `STATUS`,
+  `FEATURE_CODE`, `GEOMETRY`, `OBJECTID`, `FEATURE_AREA_SQM`, `FEATURE_LENGTH_M`. Over the
+  Oliver box it returned 6 polygons (132 KB), all `STATUS = 'ALR'`, one of them 94 km². The
+  layer is fetched once per area and intersected with the parcels locally.
+- **Counts**: `resultType=hits` on the parcel layer returns only
+  `numberMatched="N" numberReturned="0"` (XML, even without `outputFormat`). The Oliver box
+  matched 4,163 parcels in 1.3 s, and a 1 km box in town 561 (the recorded fixture). The scan
+  counts a box first and splits it into quarters while it holds more than one page (200).
+- The `BBOX` filter matches a parcel whose envelope touches the box, so a parcel belongs to an
+  area only if its representative point is inside.
+
+## Land targets: calibration of the land-use rules (November 2026)
+
+These are a screen, not a survey. The thresholds in `landuse.py` come from these checks:
+
+- **Our six vineyards** (PIDs from the Hermes `reference_properties`), 2020-2026: at
+  NDVI ≥ 0.35, five were 88-96 % green in most summers. Naramata, a sparse block, had a median
+  NDVI of 0.28-0.39 and was only 29-64 % green; Hwy 97 dropped to 44 % in 2024, the summer after
+  the freeze. At NDVI ≥ 0.30 all six read as farmed. **Green is NDVI ≥ 0.30.**
+- **The Oliver box, summer 2025** (3.0 M clear cells): a dry mode peaking at NDVI 0.20-0.25,
+  with a tail past 0.30 (shrubs, pine, riparian ground), and irrigated land at 0.40-0.85.
+- **Sub-box east of Oliver** (Black Sage, Tucelnuit, 2,532 parcels, 219 candidates), checked
+  against Esri imagery:
+  - The first rules called a greenhouse complex, two hoop-house operations and an industrial
+    yard idle. The cells ≥ 0.12 in blue reflectance separated them:
+
+    | Parcel | Median blue | Cells ≥ 0.12 |
+    |---|---|---|
+    | Greenhouse complex | 0.16 | 84 % |
+    | Industrial yard | 0.15 | 78 % |
+    | Hoop houses (one) | 0.11 | 41 % |
+    | Hoop houses (the other, dark covers) | 0.09 | 15 % |
+    | Bare fallow field | | ≤ 1 % |
+    | Vineyards | | 0-8 % |
+
+    **Bright cells (blue ≥ 0.13) are never idle**, and a parcel ≥ 25 % bright and not farmed is
+    **built**.
+  - A bare fallow field between two vineyards (3.3 ac, 78 % green in 2019, 2-24 % since 2023)
+    lost its idle block to noise when idle meant "brown in both recent summers". Using **the
+    mean NDVI of the last two summers < 0.28** recovers 3.1 of its 3.3 acres, while Naramata
+    keeps 1.1 acres and Rust 0.2, both under the 2-acre bar.
+  - After both changes the sub-box gave:
+
+    | Status | Parcels |
+    |---|---|
+    | lapsed | 1 (the fallow field) |
+    | partial | 4 |
+    | green | 209 |
+    | built | 3 (the greenhouse complex, the first hoop houses, the yard) |
+    | minor | 2 |
+
+    Known misses: the dark-covered hoop houses still read as partial, and a river and wetland
+    strip reads as green. The tracker lets the family recategorize either.
 
 ## Not used
 

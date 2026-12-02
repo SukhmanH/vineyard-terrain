@@ -27,3 +27,16 @@ docs/data-sources.md for what each service returns and why the code reads what i
     its 8 neighbours).
   - `at_cassini.json` (empty: the coordinates are in no parcel) and `near_cassini.json`
     (4 parcels within 60 m).
+
+Land targets (recorded November 2026):
+
+- `wfs/hits_oliver_1km.xml`: `resultType=hits` on the parcel layer for EPSG:3005 box
+  1470000,485000,1471000,486000, as returned (561 parcels matched).
+- `wfs/alr_oliver_1km.json`: `pub:WHSE_LEGAL_ADMIN_BOUNDARIES.OATS_ALR_POLYS` over the same
+  box (one polygon). **Trimmed:** geometry simplified at 25 m and rounded to 0.1 m; the WFS
+  envelope fields (`crs`, `timeStamp`) dropped.
+- `stac/search_oliver_2025.json`: Earth Search `GET /v1/search` for `sentinel-2-c1-l2a` over
+  -119.540,49.180,-119.530,49.190, July and August 2025, `limit=2`. **Trimmed:** each item keeps
+  `id`, `bbox`, the properties the code reads, and the `blue`, `red`, `nir` and `scl` assets
+  (href, type, raster:bands); links keep `next` and `root`. The two items are the two tiles of
+  the 31 August pass, which was 90-92 % cloud.

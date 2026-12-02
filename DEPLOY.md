@@ -148,6 +148,59 @@ metrics, provenance and the map link. The page opens a job with `/?job=<id>`.
 - The only outbound hosts are the object store, the DataBC WFS and the BC geocoder
   (`backend/pipeline/net.py`).
 
+## Land targets (`/targets/`)
+
+A private tracker of land worth farming: idle and lapsed farmland, orchards and vineyards,
+each with its summer satellite record, a frost score and the outreach to its owner. The API
+serves it at `/targets/` (page) and `/targets/api/*`. It needs no new packages, no new
+service and no new variables.
+
+**Its data is in `$VTA_DATA_DIR/targets/`** (mode 700, never under `output/`, never in git):
+
+| Path | What |
+| --- | --- |
+| `targets.db` | the tracker, with landowner names and mailing addresses from land titles (mode 600) |
+| `users.json` | SHA-256 of each person's sign-in token (mode 600) |
+| `cache/` | Sentinel-2 summer composites, about 20 to 40 MB per area and summer |
+| `templates/` | letter templates, once `letters init` has copied them out for editing |
+
+Set it up once on `vineyard`:
+
+```sh
+cd ~/vineyard-terrain
+export VTA_DATA_DIR=~/frost-data VTA_MAP_BASE_URL=https://vineyard.tail5bb8ad.ts.net
+.venv/bin/python -m backend.targets user add Sukhman      # prints a sign-in link once: send it privately
+.venv/bin/python -m backend.targets user add Harjit       # ... one per family member
+.venv/bin/python -m backend.targets ours 004-209-923 --label "Upper Bench"   # each of our six:
+                                                          # hidden, and the frost scale
+.venv/bin/python -m backend.targets letters init          # optional: editable letter templates
+systemctl --user restart frost-api
+```
+
+Then open your link, choose **Scans → Oliver → Start scan**, and wait a few minutes. Frost
+scores follow on their own, one parcel job at a time and only while the queue is idle, so
+Hermes's listings always go first. Your six sites are scored first: they are the scale.
+
+- **Sign-in.** A link is `<VTA_MAP_BASE_URL>/targets/#t=<token>`. The token sits after `#`, so
+  it never reaches a server or a log. `user remove NAME` revokes it at once; `user add NAME`
+  again issues a new one.
+- **Not on the website.** The tracker is reached at the box's own address. The website's
+  `/lidar-api` rewrite forwards only `/api/*` and `/output/*`, the paths `/lidar/` calls, so
+  hbvineyards.com never serves it (hbwebsite `vercel.json`).
+- **Scans.** Start them from the page. In the service, scans and parcel jobs take turns on one
+  lock (`jobs.HEAVY`) under the 3 GB cap. `python -m backend.targets scan oliver` runs in its own
+  process, so use it only while the service is stopped.
+- **Outbound hosts added.** `earth-search.aws.element84.com` (the Sentinel-2 catalogue) and
+  `e84-earth-search-sentinel-data.s3.us-west-2.amazonaws.com` (scene files, read over GDAL
+  `/vsicurl/` only at URLs that pass `landuse.check_href`).
+- **Backups.** `targets.db` is the outreach history. Copy it with
+  `sqlite3 targets.db ".backup <file>"` along with the rest of `frost-data`, and keep the copy
+  private.
+- **Landowner data.** The tool never emails or texts anyone, only drafts paper letters (CASL).
+  Do not contact is permanent and keeps a parcel out of letters and exports. If an owner asks
+  to be forgotten, clear their name and address and leave the target at do not contact.
+  The history records which fields changed, never their values.
+
 ## Sizing the volume
 
 Job folders are large. Each keeps eight rendered PNG layers, which measured
