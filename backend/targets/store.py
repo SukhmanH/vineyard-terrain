@@ -219,6 +219,8 @@ class Store:
             for p in result["candidates"]:
                 pt = p["geometry"].representative_point()
                 lon, lat = _lonlat(pt)
+                area = (result["area"] if result["area"] in areas.AREAS
+                        else areas.area_of(lon, lat))       # a custom box: name by location
                 geom = parcels.to_wgs84(p["geometry"].simplify(1.0, preserve_topology=True))
                 c.execute("""INSERT INTO parcels (pid, area, municipality, plan, parcel_class,
                     owner_type, acres, alr_pct, lat, lon, geometry, first_seen, last_seen,
@@ -229,7 +231,7 @@ class Store:
                     acres = excluded.acres, alr_pct = excluded.alr_pct, lat = excluded.lat,
                     lon = excluded.lon, geometry = excluded.geometry,
                     last_seen = excluded.last_seen, last_scan_id = excluded.last_scan_id""",
-                          (p["pid"], result["area"], p.get("municipality"), p.get("plan"),
+                          (p["pid"], area, p.get("municipality"), p.get("plan"),
                            p.get("parcel_class"), p.get("owner_type"), p["acres"],
                            p.get("alr_pct"), lat, lon, json.dumps(_round(geom)), now, now,
                            scan_id))

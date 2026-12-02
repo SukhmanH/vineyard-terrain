@@ -31,7 +31,10 @@
   #lang button { border:none; border-radius:0; background:none; color:var(--muted); }
   #lang button.on { background:var(--accent); color:#0d1a05; }
   main { display:grid; grid-template-columns:minmax(360px, 44%) 1fr; height:calc(100% - 50px); }
-  #listPane { display:flex; flex-direction:column; min-height:0; border-right:1px solid var(--line); }
+  /* min-width:0: a grid item otherwise grows to its content (the wide table) and the phone
+     browser zooms the whole page out to fit it */
+  #listPane { display:flex; flex-direction:column; min-height:0; min-width:0;
+              border-right:1px solid var(--line); }
   #filters { display:flex; flex-wrap:wrap; gap:6px; padding:8px 10px; background:var(--panel);
              border-bottom:1px solid var(--line); }
   #filters label { display:flex; flex-direction:column; font-size:12px; color:var(--muted); gap:2px; }
@@ -51,7 +54,7 @@
   tr.row.sel { background:#2d3a22; }
   .chip { display:inline-block; padding:1px 7px; border-radius:10px; font-size:12px;
           color:#111; font-weight:600; }
-  #mapPane { position:relative; min-height:0; }
+  #mapPane { position:relative; min-height:0; min-width:0; }
   #map { position:absolute; inset:0; background:#0b0d0f; }
   #mapTools { position:absolute; z-index:500; top:10px; right:10px; display:flex; gap:6px;
               background:rgba(30,35,40,.92); padding:6px 8px; border-radius:8px; align-items:center; }
@@ -75,7 +78,9 @@
   .bar div { width:100%; background:var(--accent); border-radius:3px 3px 0 0; min-height:2px; }
   .bar.none div { background:#3a4046; }
   form.track { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
-  form.track label { display:flex; flex-direction:column; font-size:12px; color:var(--muted); gap:3px; }
+  form.track label { display:flex; flex-direction:column; font-size:12px; color:var(--muted); gap:3px;
+                     min-width:0; }
+  form.track input, form.track select, form.track textarea { width:100%; }
   form.track label.full { grid-column:1 / -1; }
   form.track textarea { min-height:60px; resize:vertical; }
   .row-actions { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; align-items:center; }
@@ -107,7 +112,7 @@
     .tabs { display:flex; border:1px solid #3a4046; border-radius:6px; overflow:hidden; }
     .tabs button { border:none; border-radius:0; background:none; color:var(--muted); }
     .tabs button.on { background:var(--panel2); color:var(--text); }
-    #detail { position:fixed; width:100%; top:0; }
+    #detail { position:fixed; width:100%; top:0; z-index:1500; visibility:visible; }
     header .who { display:none; }
   }
   @media print {
@@ -169,9 +174,9 @@
       </select>
     </div>
     <div id="pickHint" hidden data-t="pickHint">Click a parcel on the map…</div>
+    <aside id="detail" hidden></aside>
   </section>
 </main>
-<aside id="detail" hidden></aside>
 </div>
 
 <dialog id="dlgScans">
@@ -381,6 +386,11 @@ function h(tag, attrs, ...kids) {
 }
 const num = (v, nd = 1) => (v === null || v === undefined) ? "–" : Number(v).toFixed(nd);
 const chip = (text, colour) => h("span", { class: "chip", style: `background:${colour}` }, text);
+// Idle land shows how it is idle; anything else shows its type.
+const typeChip = r => r.category === "idle"
+  ? chip(r.land_status ? tt("land", r.land_status) : tt("categories", "idle"), LAND_COLOURS[r.land_status] || CATEGORY_COLOURS.idle)
+  : chip(tt("categories", r.category), CATEGORY_COLOURS[r.category] || "#999");
+const areaName = key => ((me && me.areas.find(a => a.key === key)) || { name: key || "–" }).name;
 
 // ------------------------------------------------------------------- the API
 async function api(path, opts = {}) {
@@ -452,8 +462,7 @@ function fillSelects() {
 
 // ---------------------------------------------------------------- the list
 const COLS = [
-  ["pid", r => r.pid, false], ["area", r => r.area || "", false],
-  ["category", r => r.category, false], ["land", r => r.land_status || "", false],
+  ["pid", r => r.pid, false], ["category", r => r.category + (r.land_status || ""), false],
   ["acres", r => r.acres ?? -1, true], ["idle", r => r.largest_idle_acres ?? -1, true],
   ["frost", r => r.frost_score ?? -1, true], ["safe", r => r.frost_safe_acres ?? -1, true],
   ["block", r => r.largest_safe_acres ?? -1, true], ["stage", r => me.stages.indexOf(r.stage), false],
@@ -486,9 +495,8 @@ function renderList() {
   if (!rows.length) body.appendChild(h("tr", null, h("td", { colspan: COLS.length, class: "muted" }, t("noTargets"))));
   for (const r of rows) {
     body.appendChild(h("tr", { class: "row" + (selected === r.pid ? " sel" : ""), onclick: () => select(r.pid, true) },
-      h("td", null, r.label ? `${r.label}` : r.pid), h("td", null, r.area || "–"),
-      h("td", null, chip(tt("categories", r.category), CATEGORY_COLOURS[r.category] || "#999")),
-      h("td", null, r.land_status ? tt("land", r.land_status) : "–"),
+      h("td", { title: areaName(r.area) }, r.label ? `${r.label}` : r.pid),
+      h("td", { title: r.land_status ? tt("land", r.land_status) : "" }, typeChip(r)),
       h("td", { class: "num" }, num(r.acres)), h("td", { class: "num" }, num(r.largest_idle_acres)),
       h("td", { class: "num" }, r.frost_status === "submitted" ? "…" : num(r.frost_score, 0)),
       h("td", { class: "num" }, num(r.frost_safe_acres)), h("td", { class: "num" }, num(r.largest_safe_acres)),
@@ -536,7 +544,10 @@ async function select(pid, fromList) {
   try { renderDetail(pid, await api(`/targets/api/targets/${pid}`)); } catch (e) { return; }
   const r = targets.find(x => x.pid === pid);
   if (fromList && r && r.geometry && layer) {
-    layer.eachLayer(l => { if (l.feature.properties.pid === pid) map.fitBounds(l.getBounds(), { maxZoom: 17, padding: [40, 40] }); });
+    // keep the parcel clear of the detail panel, which covers the right of the map
+    const panel = window.innerWidth > 860 ? $("detail").offsetWidth : 0;
+    layer.eachLayer(l => { if (l.feature.properties.pid === pid)
+      map.fitBounds(l.getBounds(), { maxZoom: 17, paddingTopLeft: [40, 40], paddingBottomRight: [panel + 40, 40] }); });
   }
   if (!fromList) document.body.dataset.tab = "map";
 }
@@ -549,7 +560,7 @@ function renderDetail(pid, d) {
   const close = h("button", { class: "close", type: "button", onclick: () => { box.hidden = true; selected = null; renderList(); } }, t("close"));
   box.appendChild(close);
   box.appendChild(h("h2", null, d.label ? `${d.label} · ${d.pid}` : d.pid));
-  box.appendChild(h("div", { class: "muted" }, `${d.area || "–"} · ${num(d.acres)} ac`,
+  box.appendChild(h("div", { class: "muted" }, `${areaName(d.area)} · ${num(d.acres)} ac`,
     d.alr_pct !== null && d.alr_pct !== undefined ? ` · ${t("alr")} ${num(d.alr_pct, 0)}%` : ""));
   const links = h("div", { class: "row-actions" });
   if (d.lat && d.lon) links.appendChild(h("a", { href: `https://www.google.com/maps?q=${d.lat},${d.lon}&t=k`, target: "_blank", rel: "noopener noreferrer" }, t("googleMaps")));
